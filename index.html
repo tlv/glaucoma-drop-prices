@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cost Plus Drugs Glaucoma Drops Tracker</title>
+  <style>
+    :root {
+      --bg:#f6f7fb; --card:#ffffff; --text:#18212f; --muted:#586174; --line:#d9dfeb;
+      --accent:#0b6bcb; --accent2:#eef5ff; --good:#0b7a43; --warn:#8a5a00;
+    }
+    /* Sized up throughout: glaucoma patients often have reduced vision, so the
+       base text is 18px rather than the usual 16px and the table is roomy. */
+    body { font-family: Inter, Arial, sans-serif; margin:0; background:var(--bg); color:var(--text); font-size:18px; line-height:1.55; }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 24px; }
+    .lede { font-size:1.05rem; margin:0 0 20px; }
+    .updated { margin:14px 0 18px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:0 2px 10px rgba(0,0,0,.04); }
+    h1 { margin:0 0 8px; font-size: 1.9rem; }
+    p { line-height:1.5; }
+    .muted { color:var(--muted); }
+    .toolbar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:16px 0 20px; }
+    button { border:0; background:var(--accent); color:white; padding:10px 14px; border-radius:10px; cursor:pointer; font-weight:600; }
+    button.secondary { background:var(--accent2); color:var(--accent); border:1px solid #cfe0fb; }
+    button:disabled { opacity:.6; cursor:default; }
+    input[type="search"] { flex:1; min-width:240px; padding:12px 14px; border-radius:10px; border:1px solid var(--line); font-size:1rem; }
+    label.check { display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:.95rem; }
+    label.check input { width:18px; height:18px; }
+    /* One card per medication. Multiple pack sizes of the same drug become
+       option rows inside its card rather than separate top-level results. */
+    .med { border:1px solid var(--line); border-radius:14px; background:var(--card); margin:0 0 14px; overflow:hidden; }
+    .med-head { display:flex; align-items:center; gap:12px; padding:14px 16px; background:#fbfcff; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+    .med-icon { flex:none; width:34px; height:34px; color:var(--accent); }
+    .med-name { font-weight:700; font-size:1.1rem; }
+    .med-brand { color:var(--muted); font-size:.9rem; }
+    .med-count { margin-left:auto; color:var(--muted); font-size:.85rem; white-space:nowrap; }
+
+    .opt { display:grid; grid-template-columns: 92px 1fr 110px auto; gap:14px; align-items:center;
+           padding:12px 16px; border-top:1px solid #eef1f7; }
+    .opt:first-child { border-top:0; }
+    .opt:hover { background:#fafbff; }
+    .opt-price { text-align:right; font-weight:700; font-size:1.1rem; color:var(--good); white-space:nowrap; }
+
+    /* Each option links to its own product page, so a patient never has to
+       re-pick the strength and size after arriving on the pharmacy site. */
+    .opt-go { display:inline-block; padding:9px 16px; border-radius:9px; white-space:nowrap;
+              background:var(--accent2); color:var(--accent); border:1px solid #cfe0fb;
+              font-weight:600; font-size:.9rem; text-decoration:none; }
+    .opt-go:hover { background:var(--accent); color:#fff; border-color:var(--accent); }
+    .opt-go:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+
+    /* On narrow screens the four columns stack: details on the left, price and
+       button on their own row so the tap target stays comfortably large. */
+    @media (max-width: 620px) {
+      .opt { grid-template-columns: 84px 1fr; gap:10px 12px; }
+      .opt-price { grid-column:1; text-align:left; }
+      .opt-go { grid-column:2; justify-self:end; padding:11px 18px; }
+      .bar { width:56px; }
+    }
+    .opt-size { display:flex; align-items:center; gap:10px; }
+    .opt-label { font-size:.95rem; }
+    .opt-sub { color:var(--muted); font-size:.85rem; }
+
+    /* Strength chip: tint deepens with concentration within a medication, so
+       "stronger" is visible at a glance and not only readable as a number. */
+    .str { display:inline-block; padding:5px 10px; border-radius:8px; font-weight:700;
+           font-size:.9rem; text-align:center; min-width:72px; border:1px solid #cfe0fb; }
+
+    /* Bar length is proportional to bottle volume (or vial/tablet count),
+       so relative size is legible without parsing "2.5mL" vs "15mL". */
+    .bar { flex:none; width:86px; height:10px; border-radius:999px; background:#eef1f7; overflow:hidden; }
+    .bar > span { display:block; height:100%; border-radius:999px; background:var(--accent); opacity:.75; }
+
+    .oral-note { color:var(--muted); font-size:.85rem; margin:26px 0 10px; padding-top:16px; border-top:1px solid var(--line); }
+    .empty { padding:20px; color:var(--muted); }
+    .warn { color:var(--warn); font-weight:600; }
+    .small { font-size:.9rem; }
+    .footer { margin-top:22px; padding-top:18px; border-top:1px solid var(--line); color:var(--muted); }
+    .footer p { margin:0 0 10px; }
+    a { color:var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Glaucoma Eye Drop Prices</h1>
+      <p class="lede">Prices for glaucoma medications from
+      <a href="https://www.costplusdrugs.com/" target="_blank" rel="noopener noreferrer">Mark Cuban Cost Plus Drugs</a>,
+      an online pharmacy that sells generic medications at low prices without insurance.
+      Search for your medication below to see what it would cost.</p>
+
+      <div class="toolbar">
+        <input id="searchBox" type="search" placeholder="Search for your medication…">
+        <button id="refreshBtn">Update prices</button>
+        <button class="secondary" id="exportBtn">Download list</button>
+      </div>
+      <label class="check"><input type="checkbox" id="showOrals" checked> Include tablets taken by mouth</label>
+
+      <p class="updated small muted">
+        <span id="rowCount"></span> &middot; Prices as of <span id="priceUpdated">July 19, 2026</span>
+        <span id="lastUpdated"></span>
+      </p>
+
+      <div id="results"></div>
+
+      <div class="footer">
+        <p class="small"><strong>Choosing the right option.</strong> Many medications come in more than one
+        strength and bottle size, shown together on one card. Your prescription specifies which one you
+        need — match the strength first, then the size. A cheaper option is not interchangeable if the
+        strength differs.</p>
+
+        <p class="small"><strong>Please read:</strong> These prices are estimates to help you compare
+        options. They do not include shipping (about $5 per order). Buying more than one bottle at a time
+        costs less than buying them one at a time. Use the <strong>View</strong> button next to an option to open
+        that exact strength and size on the Cost Plus Drugs website and check the current price before you
+        order.</p>
+        <p class="small">Cost Plus Drugs needs a prescription from your doctor, and it does not bill
+        insurance. For some people insurance copays are cheaper, so it is worth comparing. Never stop or
+        switch a glaucoma medication without talking to your eye doctor first.</p>
+      </div>
+    </div>
+  </div>
+<script>
+const API_URL = 'https://us-central1-costplusdrugs-publicapi.cloudfunctions.net/main';
+
+// Cost Plus publishes their pricing as acquisition cost + 15% markup + a flat
+// pharmacy labor fee charged once per medication line. Verified against the
+// API's own requested_quote values across several products.
+const MARKUP = 1.15;
+const PHARMACY_FEE = 5.00;
+
+// The API has no category field, so glaucoma products are selected by active
+// ingredient. Topical actives only count as glaucoma when they arrive as a
+// non-pill (drops/gel); the same molecules exist as tablets for unrelated
+// conditions. Orals only count when they are pills.
+const TOPICAL_ACTIVES = /betaxolol|bimatoprost|brimonidine|brinzolamide|carteolol|dorzolamide|latanoprost|levobunolol|netarsudil|pilocarpine|tafluprost|timolol|travoprost/i;
+const ORAL_ACTIVES = /acetazolamide|methazolamide/i;
+
+// Same active ingredient, different purpose. Latisse is bimatoprost sold for
+// cosmetic eyelash growth and is applied to the lash line, not into the eye —
+// listing it here would invite ordering the wrong product.
+const EXCLUDED_BRANDS = /latisse/i;
+
+// Built-in fallback, generated from the API on the snapshot date above so the
+// page is still useful offline. Live refresh replaces it entirely.
+const SNAPSHOT = /*SNAPSHOT_START*/[{"generic":"Acetazolamide ER","brand":"Diamox Sequels","strength":"500mg","form":"Extended Release Capsule","packSize":"100","packUnits":"ea","unitPrice":"$0.19","url":"https://www.costplusdrugs.com/medications/acetazolamide-er-500mg-capsule/","isPill":true,"category":"Oral","estimate":26.85},{"generic":"Acetazolamide","brand":"Diamox","strength":"125mg","form":"Tablet","packSize":"100","packUnits":"ea","unitPrice":"$0.048","url":"https://www.costplusdrugs.com/medications/acetazolamide-125mg-tablet-diamox/","isPill":true,"category":"Oral","estimate":10.52},{"generic":"Acetazolamide","brand":"Diamox","strength":"250mg","form":"Tablet","packSize":"100","packUnits":"ea","unitPrice":"$0.18","url":"https://www.costplusdrugs.com/medications/acetazolamide-250mg-tablet/","isPill":true,"category":"Oral","estimate":25.7},{"generic":"Betaxolol HCl","brand":"Betoptic","strength":"0.50%","form":"Solution Dropper","packSize":"5","packUnits":"mL","unitPrice":"$35.75","url":"https://www.costplusdrugs.com/medications/betaxolol-hcl-0_50-solution-dropper-5-betoptic/","isPill":false,"category":"Topical","estimate":46.11},{"generic":"Bimatoprost","brand":"Lumigan","strength":"0.01%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"7.5","packUnits":"mL","unitPrice":"$146.07","url":"https://www.costplusdrugs.com/medications/bimatoprost-0_01percent-bottle-of-ophthalmic-solution--7_5/","isPill":false,"category":"Topical","estimate":172.98},{"generic":"Bimatoprost","brand":"Lumigan","strength":"0.01%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"2.5","packUnits":"mL","unitPrice":"$48.69","url":"https://www.costplusdrugs.com/medications/bimatoprost-0_01percent-bottle-of-ophthalmic-solution--2_5/","isPill":false,"category":"Topical","estimate":60.99},{"generic":"Bimatoprost","brand":"Lumigan","strength":"0.01%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"5","packUnits":"mL","unitPrice":"$97.39","url":"https://www.costplusdrugs.com/medications/bimatoprost-0_01percent-bottle-of-ophthalmic-solution--5/","isPill":false,"category":"Topical","estimate":117},{"generic":"Bimatoprost","brand":"Lumigan","strength":"0.03%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"2.5","packUnits":"mL","unitPrice":"$8.75","url":"https://www.costplusdrugs.com/medications/bimatoprost-0_03-solution-dropper-2_5-lumigan/","isPill":false,"category":"Topical","estimate":15.06},{"generic":"Brimonidine Tartrate-Timolol","brand":"Combigan","strength":"0.2%-0.5%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"10","packUnits":"mL","unitPrice":"$10.7","url":"https://www.costplusdrugs.com/medications/brimonidine-tartrate-timolol-0_2-0_5-10ml-bottle-of-solution/","isPill":false,"category":"Topical","estimate":17.3},{"generic":"Brimonidine Tartrate-Timolol","brand":"Combigan","strength":"0.2%-0.5%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"15","packUnits":"mL","unitPrice":"$25.99","url":"https://www.costplusdrugs.com/medications/brimonidine-tartrate-timolol-0_2-0_5-15ml-bottle-of-solution/","isPill":false,"category":"Topical","estimate":34.89},{"generic":"Brimonidine Tartrate-Timolol","brand":"Combigan","strength":"0.2%-0.5%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"5","packUnits":"mL","unitPrice":"$5.12","url":"https://www.costplusdrugs.com/medications/brimonidine-tartrate-timolol-0_2-0_5-5ml-bottle-of-solution/","isPill":false,"category":"Topical","estimate":10.89},{"generic":"Brimonidine Tartrate","brand":"Alphagan P","strength":"0.15%","form":"Solution Dropper","packSize":"10","packUnits":"mL","unitPrice":"$69.0","url":"https://www.costplusdrugs.com/medications/brimonidine-tartrate-0_0015-solution-dropper-10-alphagan-p/","isPill":false,"category":"Topical","estimate":84.35},{"generic":"Brimonidine Tartrate","brand":"Alphagan P","strength":"0.15%","form":"Solution Dropper","packSize":"15","packUnits":"mL","unitPrice":"$109.0","url":"https://www.costplusdrugs.com/medications/brimonidine-tartrate-0_0015-solution-dropper-15-alphagan-p/","isPill":false,"category":"Topical","estimate":130.35},{"generic":"Brimonidine Tartrate","brand":"Alphagan P","strength":"0.15%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"5","packUnits":"mL","unitPrice":"$29.5","url":"https://www.costplusdrugs.com/medications/brimonidine-tartrate-0_15-solution-dropper-5-alphagan-p/","isPill":false,"category":"Topical","estimate":38.92},{"generic":"Brimonidine Tartrate","brand":"Alphagan","strength":"0.20%","form":"Ophthalmic Solution","packSize":"15","packUnits":"mL","unitPrice":"$4.0","url":"https://www.costplusdrugs.com/medications/brimonidinetartrate-0_002-solution/","isPill":false,"category":"Topical","estimate":9.6},{"generic":"Brinzolamide","brand":"Azopt","strength":"1%","form":"Bottle of Ophthalmic Suspension or Eye Dropper","packSize":"15","packUnits":"mL","unitPrice":"$70.25","url":"https://www.costplusdrugs.com/medications/brinzolamide-1-suspension-dropper-15-azopt/","isPill":false,"category":"Topical","estimate":85.79},{"generic":"Brinzolamide","brand":"Azopt","strength":"1%","form":"Bottle of Ophthalmic Suspension or Eye Dropper","packSize":"10","packUnits":"mL","unitPrice":"$50.0","url":"https://www.costplusdrugs.com/medications/brinzolamide-1percent-bottle-of-ophthalmic-suspension-or-eye-dropper-10/","isPill":false,"category":"Topical","estimate":62.5},{"generic":"Carteolol HCl","brand":"Ocupress","strength":"1%","form":"Solution Dropper","packSize":"5","packUnits":"mL","unitPrice":"$12.56","url":"https://www.costplusdrugs.com/medications/carteolol-hcl-1-solution-dropper-5-ocupress/","isPill":false,"category":"Topical","estimate":19.44},{"generic":"Dorzolamide HCl Timolol Maleate","brand":"Cosopt","strength":"22.3mg-6.8mg / mL","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"10","packUnits":"mL","unitPrice":"$5.0","url":"https://www.costplusdrugs.com/medications/dorzolamidehcltimololmaleate-22_3-6_8mg_ml-solution/","isPill":false,"category":"Topical","estimate":10.75},{"generic":"Dorzolamide HCl-Timolol Mal PF","brand":"Cosopt PF","strength":"2-0.5%","form":"Carton of Solution","packSize":"60","packUnits":"ea","unitPrice":"$36.45","url":"https://www.costplusdrugs.com/medications/dorzolamide-hcl-timolol-mal-pf-2-0_5-carton-of-solution-60-cosopt-pf/","isPill":false,"category":"Topical","estimate":46.92},{"generic":"Dorzolamide HCl","brand":"Trusopt","strength":"2%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"10","packUnits":"mL","unitPrice":"$7.5","url":"https://www.costplusdrugs.com/medications/dorzolamidehcl-0_02-solution/","isPill":false,"category":"Topical","estimate":13.63},{"generic":"Latanoprost","brand":"Xalatan","strength":"0.005%","form":"Solution Dropper","packSize":"2.5","packUnits":"mL","unitPrice":"$1.98","url":"https://www.costplusdrugs.com/medications/latanoprost-0_01-solution-dropper-2_5-xalatan/","isPill":false,"category":"Topical","estimate":7.28},{"generic":"Levobunolol HCl","brand":"Betagan","strength":"0.50%","form":"Solution Dropper","packSize":"5","packUnits":"mL","unitPrice":"$10.5","url":"https://www.costplusdrugs.com/medications/levobunolol-hcl-0_50-solution-dropper-5-betagan/","isPill":false,"category":"Topical","estimate":17.07},{"generic":"Methazolamide","brand":"Neptazane","strength":"25mg","form":"Tablet","packSize":"100","packUnits":"ea","unitPrice":"$0.35","url":"https://www.costplusdrugs.com/medications/methazolamide-25mg-tablet-neptazane/","isPill":true,"category":"Oral","estimate":45.25},{"generic":"Methazolamide","brand":"Neptazane","strength":"50mg","form":"Tablet","packSize":"100","packUnits":"ea","unitPrice":"$0.7","url":"https://www.costplusdrugs.com/medications/methazolamide-50mg-tablet-neptazane/","isPill":true,"category":"Oral","estimate":85.5},{"generic":"Pilocarpine HCl","brand":"Isopto Carpine","strength":"1%","form":"Bottle of Solution","packSize":"15","packUnits":"mL","unitPrice":"$26.1","url":"https://www.costplusdrugs.com/medications/pilocarpine-hcl-1-bottle-of-solution-15-isopto-carpine/","isPill":false,"category":"Topical","estimate":35.02},{"generic":"Pilocarpine HCl","brand":"Isopto Carpine","strength":"2%","form":"Bottle of Solution","packSize":"15","packUnits":"mL","unitPrice":"$23.78","url":"https://www.costplusdrugs.com/medications/pilocarpine-hcl-2-bottle-of-solution-15-isopto-carpine/","isPill":false,"category":"Topical","estimate":32.35},{"generic":"Pilocarpine HCl","brand":"Isopto Carpine","strength":"4%","form":"Bottle of Solution","packSize":"15","packUnits":"mL","unitPrice":"$25.9","url":"https://www.costplusdrugs.com/medications/pilocarpine-hcl-4-bottle-of-solution-15-isopto-carpine/","isPill":false,"category":"Topical","estimate":34.78},{"generic":"Tafluprost (PF)","brand":"Zioptan","strength":"0.0015%","form":"Carton of Solution Containers","packSize":"5","packUnits":"ea","unitPrice":"$37.13","url":"https://www.costplusdrugs.com/medications/tafluprost-pf-0_0015-carton-of-solution-containers-10-zioptan/","isPill":false,"category":"Topical","estimate":47.7},{"generic":"Timolol Maleate (Once-Daily)","brand":"Istalol","strength":"0.50%","form":"Solution Dropper","packSize":"2.5","packUnits":"mL","unitPrice":"$23.52","url":"https://www.costplusdrugs.com/medications/timolol-maleate-once-daily-0_50-solution-dropper-2_5-istalol/","isPill":false,"category":"Topical","estimate":32.05},{"generic":"Timolol Maleate Ocudose","brand":"Timoptic Ocudose","strength":"0.25%","form":"Carton of Solution Dropper","packSize":"60","packUnits":"ea","unitPrice":"$308.95","url":"https://www.costplusdrugs.com/medications/timolol-maleate-ocudose-0_25-carton-of-solution-dropper-60-timoptic-ocudose/","isPill":false,"category":"Topical","estimate":360.29},{"generic":"Timolol Maleate Ocudose","brand":"Timoptic Ocudose","strength":"0.50%","form":"Carton of Solution Dropper","packSize":"60","packUnits":"ea","unitPrice":"$26.73","url":"https://www.costplusdrugs.com/medications/timolol-maleate-ocudose-0_50-carton-of-solution-dropper-60-timoptic-ocudose/","isPill":false,"category":"Topical","estimate":35.74},{"generic":"Timolol Maleate","brand":"Timoptic","strength":"0.25%","form":"Solution Dropper","packSize":"5","packUnits":"mL","unitPrice":"$1.71","url":"https://www.costplusdrugs.com/medications/timolol-maleate-0_25-solution-dropper-5-timoptic/","isPill":false,"category":"Topical","estimate":6.97},{"generic":"Timolol Maleate","brand":"Timoptic-XE","strength":"0.25%","form":"Bottle of Gel","packSize":"5","packUnits":"mL","unitPrice":"$26.92","url":"https://www.costplusdrugs.com/medications/timolol-maleate-0_25-bottle-of-gel-5-timoptic-xe/","isPill":false,"category":"Topical","estimate":35.96},{"generic":"Timolol Maleate","brand":"Timoptic","strength":"0.50%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"5","packUnits":"mL","unitPrice":"$3.0","url":"https://www.costplusdrugs.com/medications/timolol-maleate-0_50-solution-dropper-5-timoptic/","isPill":false,"category":"Topical","estimate":8.45},{"generic":"Timolol Maleate","brand":"Timoptic-XE","strength":"0.50%","form":"Bottle of Gel","packSize":"5","packUnits":"mL","unitPrice":"$20.23","url":"https://www.costplusdrugs.com/medications/timolol-maleate-0_50-bottle-of-gel-5-timoptic-xe/","isPill":false,"category":"Topical","estimate":28.26},{"generic":"Timolol Maleate","brand":"Timoptic","strength":"0.50%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"10","packUnits":"mL","unitPrice":"$5.67","url":"https://www.costplusdrugs.com/medications/timolol-maleate-0_5-solution-10-timoptic/","isPill":false,"category":"Topical","estimate":11.52},{"generic":"Timolol Maleate","brand":"Timoptic","strength":"0.50%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"15","packUnits":"mL","unitPrice":"$6.0","url":"https://www.costplusdrugs.com/medications/timolol-maleate-0_5-solution-15-timoptic/","isPill":false,"category":"Topical","estimate":11.9},{"generic":"Travoprost (BAK Free)","brand":"Travatan Z","strength":"0.004%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"5","packUnits":"mL","unitPrice":"$20.19","url":"https://www.costplusdrugs.com/medications/travoprost-bak-free-0_004-solution-dropper-5-travatan-z/","isPill":false,"category":"Topical","estimate":28.22},{"generic":"Travoprost (BAK Free)","brand":"Travatan Z","strength":"0.004%","form":"Bottle of Ophthalmic Solution or Eye Dropper","packSize":"2.5","packUnits":"mL","unitPrice":"$8.89","url":"https://www.costplusdrugs.com/medications/travoprost-(bak-free)-0_004percent-bottle-of-ophthalmic-solution-or-eye-dropper-2_5/","isPill":false,"category":"Topical","estimate":15.22}]/*SNAPSHOT_END*/;
+
+let rows = SNAPSHOT.slice();
+
+function money(n) {
+  return '$' + n.toFixed(2);
+}
+
+function parseMoney(s) {
+  const n = parseFloat(String(s).replace(/[^0-9.]/g, ''));
+  return isFinite(n) ? n : 0;
+}
+
+// Pills are priced per tablet, so a package costs unit_price x pack size.
+// Non-pills (bottles, cartons) are already priced per package.
+function estimatePrice(rec) {
+  const units = rec.isPill ? (parseFloat(rec.packSize) || 1) : 1;
+  return parseMoney(rec.unitPrice) * units * MARKUP + PHARMACY_FEE;
+}
+
+function toRow(r) {
+  const isPill = r.pill_nonpill === 'Pill';
+  const rec = {
+    generic: r.medication_name || '',
+    brand: r.brand_name || '',
+    strength: r.strength || '',
+    form: r.form || '',
+    packSize: r.medispan_pack_size || '',
+    packUnits: r.medispan_pack_size_units || '',
+    unitPrice: r.unit_price || '',
+    url: r.url || '',
+    isPill
+  };
+  rec.category = isPill ? 'Oral' : 'Topical';
+  rec.estimate = estimatePrice(rec);
+  return rec;
+}
+
+function isGlaucomaProduct(r) {
+  const name = r.medication_name || '';
+  const isPill = r.pill_nonpill === 'Pill';
+  if (EXCLUDED_BRANDS.test(r.brand_name || '')) return false;
+  if (!isPill && TOPICAL_ACTIVES.test(name)) return true;
+  if (isPill && ORAL_ACTIVES.test(name)) return true;
+  return false;
+}
+
+function getFiltered(data) {
+  const q = document.getElementById('searchBox').value.toLowerCase().trim();
+  const showOrals = document.getElementById('showOrals').checked;
+  return data.filter(r => {
+    if (!showOrals && r.isPill) return false;
+    if (!q) return true;
+    // Match the plain-language labels too, so a search for "eye drops" works.
+    return [r.generic, r.brand, r.strength, r.form, friendlyForm(r), friendlySize(r)]
+      .join(' ').toLowerCase().includes(q);
+  });
+}
+
+// The API's form strings are pharmacy-speak ("Bottle of Ophthalmic Solution or
+// Eye Dropper"). Patients get a plain-language equivalent instead.
+function friendlyForm(r) {
+  const f = (r.form || '').toLowerCase();
+  if (r.isPill) return /capsule/.test(f) ? 'Capsule' : 'Tablet';
+  if (/gel/.test(f)) return 'Eye gel';
+  if (/carton/.test(f)) return 'Single-use vials';
+  if (/suspension/.test(f)) return 'Eye drops';
+  return 'Eye drops';
+}
+
+// "60ea" means nothing to a patient; say what the 60 actually is.
+function friendlySize(r) {
+  const size = r.packSize || '';
+  if ((r.packUnits || '').toLowerCase() === 'ea') {
+    if (!r.isPill) return `${size} vials`;
+    return `${size} ${friendlyForm(r).toLowerCase()}s`;
+  }
+  return `${size}${r.packUnits || ''}`;
+}
+
+// Simple line-art icons. Purely decorative — every icon sits beside a text
+// label, so nothing depends on reading the picture.
+const ICONS = {
+  drops: '<path d="M12 3c3.5 4.5 6 7.7 6 10.5a6 6 0 0 1-12 0C6 10.7 8.5 7.5 12 3z"/>',
+  gel:   '<rect x="8" y="8" width="8" height="13" rx="2"/><path d="M9.5 8V5.5a2.5 2.5 0 0 1 5 0V8"/>',
+  vials: '<rect x="4" y="7" width="4" height="12" rx="1.4"/><rect x="10" y="7" width="4" height="12" rx="1.4"/><rect x="16" y="7" width="4" height="12" rx="1.4"/>',
+  pill:  '<circle cx="12" cy="12" r="7.5"/><path d="M7 12h10"/>'
+};
+
+function iconFor(r) {
+  const f = friendlyForm(r);
+  const key = f === 'Eye gel' ? 'gel' : f === 'Single-use vials' ? 'vials'
+            : r.isPill ? 'pill' : 'drops';
+  return `<svg class="med-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[key]}</svg>`;
+}
+
+// First number in the strength string; used only to rank strengths within one
+// medication for the colour tint, never to compare across medications.
+function strengthValue(s) {
+  const m = String(s).match(/[\d.]+/);
+  return m ? parseFloat(m[0]) : 0;
+}
+
+// Numeric size for the proportional bar. mL and counts are ranked separately
+// because "60 vials" and "15mL" are not the same kind of quantity.
+function sizeValue(r) {
+  return parseFloat(r.packSize) || 0;
+}
+
+function groupByMedication(list) {
+  const groups = new Map();
+  for (const r of list) {
+    const key = r.generic.toLowerCase();
+    if (!groups.has(key)) {
+      groups.set(key, { generic: r.generic, isPill: r.isPill, brands: new Set(), options: [] });
+    }
+    const g = groups.get(key);
+    if (r.brand) g.brands.add(r.brand);
+    g.options.push(r);
+  }
+  for (const g of groups.values()) {
+    g.options.sort((a, b) =>
+      strengthValue(a.strength) - strengthValue(b.strength) || sizeValue(a) - sizeValue(b));
+    g.cheapest = Math.min(...g.options.map(o => o.estimate));
+  }
+  // Eye treatments first, tablets last; then alphabetical.
+  return [...groups.values()].sort((a, b) =>
+    (a.isPill ? 1 : 0) - (b.isPill ? 1 : 0) || a.generic.localeCompare(b.generic));
+}
+
+function renderOption(o, maxByKind) {
+  const strengths = o._groupStrengths;
+  // Tint from pale to full accent across the distinct strengths of this drug.
+  const rank = strengths.length > 1 ? strengths.indexOf(strengthValue(o.strength)) / (strengths.length - 1) : 0;
+  const bg = `rgba(11,107,203,${(0.07 + rank * 0.22).toFixed(3)})`;
+
+  const max = maxByKind[(o.packUnits || '').toLowerCase() === 'ea' ? 'ea' : 'ml'] || 1;
+  const pct = Math.max(12, Math.round((sizeValue(o) / max) * 100));
+
+  return `
+    <div class="opt">
+      <span class="str" style="background:${bg}">${escapeHtml(o.strength)}</span>
+      <span class="opt-size">
+        <span class="bar" aria-hidden="true"><span style="width:${pct}%"></span></span>
+        <span>
+          <span class="opt-label">${escapeHtml(friendlySize(o))}</span><br>
+          <span class="opt-sub">${escapeHtml(friendlyForm(o))}</span>
+        </span>
+      </span>
+      <span class="opt-price">${escapeHtml(money(o.estimate))}</span>
+      ${o.url
+        ? `<a class="opt-go" href="${escapeHtml(o.url)}" target="_blank" rel="noopener noreferrer"
+             aria-label="View ${escapeHtml(o.generic)} ${escapeHtml(o.strength)}, ${escapeHtml(friendlySize(o))}, on the Cost Plus Drugs website">View <span aria-hidden="true">&rarr;</span></a>`
+        : '<span></span>'}
+    </div>`;
+}
+
+function render(data) {
+  const filtered = getFiltered(data);
+  const host = document.getElementById('results');
+
+  if (!filtered.length) {
+    host.innerHTML = '<div class="empty">No medications match that search. Try the generic name, such as “latanoprost”, or a brand name such as “Xalatan”.</div>';
+    document.getElementById('rowCount').textContent = 'No medications';
+    return;
+  }
+
+  const groups = groupByMedication(filtered);
+  const maxByKind = {
+    ml: Math.max(...filtered.filter(r => (r.packUnits || '').toLowerCase() !== 'ea').map(sizeValue), 1),
+    ea: Math.max(...filtered.filter(r => (r.packUnits || '').toLowerCase() === 'ea').map(sizeValue), 1)
+  };
+
+  let html = '';
+  let oralHeadingDone = false;
+  for (const g of groups) {
+    if (g.isPill && !oralHeadingDone) {
+      oralHeadingDone = true;
+      html += '<p class="oral-note">Taken by mouth — these are pills, not eye drops.</p>';
+    }
+    const strengths = [...new Set(g.options.map(o => strengthValue(o.strength)))].sort((a, b) => a - b);
+    g.options.forEach(o => { o._groupStrengths = strengths; });
+
+    const brands = [...g.brands].join(', ');
+    html += `
+      <section class="med">
+        <header class="med-head">
+          ${iconFor(g.options[0])}
+          <span>
+            <span class="med-name">${escapeHtml(g.generic)}</span>
+            ${brands ? `<br><span class="med-brand">also sold as ${escapeHtml(brands)}</span>` : ''}
+          </span>
+          <span class="med-count">${g.options.length} option${g.options.length === 1 ? '' : 's'}${
+            g.options.length > 1 ? ` &middot; from ${escapeHtml(money(g.cheapest))}` : ''}</span>
+        </header>
+        ${g.options.map(o => renderOption(o, maxByKind)).join('')}
+      </section>`;
+  }
+  host.innerHTML = html;
+
+  const n = groups.length;
+  document.getElementById('rowCount').textContent =
+    `${n} medication${n === 1 ? '' : 's'}, ${filtered.length} options`;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+// Patients see a plain-language message; the technical cause goes to the
+// console so whoever maintains this page can still diagnose a failure.
+function setStatus(msg, isWarning, detail) {
+  const el = document.getElementById('lastUpdated');
+  el.textContent = msg ? ' · ' + msg : '';
+  el.className = isWarning ? 'warn' : '';
+  if (detail) console.warn('[price update]', detail);
+}
+
+async function refreshLive() {
+  const btn = document.getElementById('refreshBtn');
+  btn.disabled = true;
+  btn.textContent = 'Updating…';
+  try {
+    const res = await fetch(API_URL);
+    if (!res.ok) throw new Error(`API returned HTTP ${res.status}`);
+    const data = await res.json();
+    const all = Array.isArray(data.results) ? data.results : [];
+    if (!all.length) throw new Error('API returned no records');
+
+    const live = all.filter(isGlaucomaProduct).map(toRow);
+    if (!live.length) {
+      setStatus('could not update just now, showing saved prices', true,
+        `Fetched ${all.length} products but matched 0 glaucoma medications; field names may have changed.`);
+      render(rows);
+      return;
+    }
+
+    live.sort((a, b) => (a.generic + a.strength).localeCompare(b.generic + b.strength));
+    rows = live;
+    const now = new Date();
+    setStatus('just updated', false);
+    document.getElementById('priceUpdated').textContent =
+      now.toLocaleDateString(undefined, {year:'numeric', month:'long', day:'numeric'});
+    render(rows);
+  } catch (e) {
+    setStatus('could not update just now, showing saved prices', true, e.message);
+    render(rows);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Update prices';
+  }
+}
+
+function exportCSV() {
+  const header = ['Medication','Also known as','Strength','Type','Size','Price','Link'];
+  const lines = [header.join(','), ...getFiltered(rows).map(r =>
+    [r.generic, r.brand, r.strength, friendlyForm(r), friendlySize(r), money(r.estimate), r.url]
+      .map(v => '"' + String(v).replace(/"/g,'""') + '"').join(','))];
+  const blob = new Blob([lines.join('\n')], {type:'text/csv;charset=utf-8;'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'glaucoma-costplus-list.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+document.getElementById('refreshBtn').addEventListener('click', refreshLive);
+document.getElementById('exportBtn').addEventListener('click', exportCSV);
+document.getElementById('searchBox').addEventListener('input', () => render(rows));
+document.getElementById('showOrals').addEventListener('change', () => render(rows));
+render(rows);
+</script>
+</body>
+</html>
